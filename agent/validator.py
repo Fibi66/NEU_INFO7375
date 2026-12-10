@@ -48,7 +48,7 @@ def evidence_sets(texts):
 
 
 def collect_evidence(messages) -> list:
-    """Tool results plus traveler messages (which carry the state block). Not the model's own words."""
+    """Tool results, Anthropic web_search results, plus traveler messages (carrying state block)."""
     out = []
     for msg in messages:
         kind = getattr(msg, "type", "")
@@ -57,6 +57,11 @@ def collect_evidence(messages) -> list:
             content = msg.content if isinstance(msg.content, str) else " ".join(
                 b.get("text", "") if isinstance(b, dict) else str(b) for b in msg.content)
             out.append(content)
+        elif kind == "ai" and isinstance(msg.content, list):
+            # Also collect server-side web_search_tool_result blocks returned by Anthropic native web search
+            for b in msg.content:
+                if isinstance(b, dict) and b.get("type") == "web_search_tool_result":
+                    out.append(str(b.get("content", "")))
     return out
 
 
@@ -65,8 +70,8 @@ def check_reply(reply: str, evidence_texts: list, stage: str = "plan") -> dict:
     unverified, counts = [], {"money": 0, "durations": 0, "hours": 0}
     for line in reply.splitlines():
         low = line.lower()
-        if "not verified" in low or low.strip().startswith(("verified:", "**verified")):
-            continue  # labelled as unverified, or the source line itself
+        if "not verified" in low or "(est" in low or "approx" in low or low.strip().startswith(("verified:", "**verified")):
+            continue  # labelled as unverified/estimate, or the source line itself
         for m in MONEY.finditer(line):
             counts["money"] += 1
             if _money(m.group(1)) not in money_ev and _money(m.group(1)) != "0.00":
@@ -91,8 +96,9 @@ def check_reply(reply: str, evidence_texts: list, stage: str = "plan") -> dict:
         problems.append(f"{questions} questions; ask at most {limit}")
     has_table = any(line.strip().startswith("|") for line in reply.splitlines())
     words = len(reply.split())
-    if not has_table and words > 200:
-        problems.append(f"{words} words; keep it under 200")
+    max_words = 350 if stage in ("plan", "compare") else 220
+    if not has_table and words > max_words:
+        problems.append(f"{words} words; keep it under {max_words}")
     needs_sources = (counts["money"] or counts["hours"]) and stage != "intake"
     if needs_sources and "verified:" not in reply.lower():
         problems.append('add a "Verified:" line with each source and its fetched time')

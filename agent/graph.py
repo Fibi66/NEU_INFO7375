@@ -154,7 +154,16 @@ def build_graph(mcp_tools, checkpointer=None):
         llm_kwargs["effort"] = config.AGENT_EFFORT
     agent_llm = ChatModel(**llm_kwargs)          # no temperature: Claude 5.5 models reject it
     router_llm = ChatModel(model=config.ROUTER_MODEL, max_tokens=4000)
-    with_tools = agent_llm.bind_tools(agent_tools)
+
+    bound_tools = list(agent_tools)
+    # Only bind Anthropic's server-side web_search_20250305 on a real langchain_anthropic.ChatAnthropic instance
+    if config.ENABLE_WEB_SEARCH and hasattr(agent_llm, "anthropic_api_url"):
+        bound_tools.append({"type": "web_search_20250305", "name": "web_search", "max_uses": 5})
+    try:
+        with_tools = agent_llm.bind_tools(bound_tools)
+    except Exception:
+        with_tools = agent_llm.bind_tools(agent_tools)
+
     try:  # final-answer mode: tools stay declared (history has tool blocks) but cannot be called
         no_tool_calls = agent_llm.bind_tools(agent_tools, tool_choice={"type": "none"})
     except Exception:
@@ -190,6 +199,13 @@ def build_graph(mcp_tools, checkpointer=None):
         if stage == "plan" and on_trip(t, s.get("now")) and s.get("share_location") and not data.get("stage"):
             stage = "onsite"
         missing = [m for m in data.get("missing", []) if isinstance(m, str)] if stage == "intake" else []
+        # In Live Global Mode, give Claude maximum autonomy: if the traveler already named a city or gave a concrete prompt,
+        # skip the rigid intake gate and let Claude either plan immediately or ask naturally with live tools!
+        if s.get("data_mode") == "live" and stage == "intake":
+            latest_txt = (state.get("user_text") or "").strip()
+            if t.get("city") or "city" not in missing or len(latest_txt.split()) >= 5:
+                stage = "plan"
+                missing = []
         route = {"stage": stage, "missing": missing, "reason": short(str(data.get("reason", "")), 120)}
         return {"turn": turn, "route": route, "steps": 0, "retries": 0, "check": None, "pending": None,
                 "decision": None, "next_hop": None,

@@ -3,8 +3,12 @@
 purchase is annotated as destructive. The agent never receives it as a tool: only the
 LangGraph purchase node calls it, after the traveler approves the summary.
 """
+from pathlib import Path
+from dotenv import load_dotenv
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=False)
 
 import booking_core as core
 

@@ -47,23 +47,40 @@ class Stop(TypedDict, total=False):
     time: str
     activity: str
     place_id: str
+    kind: str
+    lat: float
+    lon: float
+    address: str
+    notes: str
+    mode: str
+    travel_min: int
     cost_usd: float
 
 
 @tool
 def save_itinerary(stops: list[Stop]) -> str:
-    """Save itinerary stops to the trip record, after the traveler agrees to the plan.
-    Each stop: date "YYYY-MM-DD", time "HH:MM", activity, optional place_id and cost_usd.
-    Booked stops are never overwritten."""
+    """Save itinerary stops to the trip record and immediately update the live interactive map.
+
+    Each stop: date "YYYY-MM-DD", time "HH:MM", activity, plus place_id and/or lat/lon so it plots on the map,
+    and optional kind ("visit" | "meal" | "hotel"), address, notes, mode, travel_min, cost_usd.
+    Call this whenever you draft or revise a trip plan so the traveler sees the pins & route live on the map.
+    Booked stops are never overwritten.
+    """
     t = store.save_itinerary([dict(s) for s in stops])
-    return json.dumps({"saved_stops": len(stops), "itinerary_size": len(t.get("itinerary", [])),
-                       "source": "trip record"})
+    mapped = sum(1 for s in t.get("itinerary", []) if s.get("lat") is not None and s.get("lon") is not None)
+    return json.dumps({
+        "saved_stops": len(stops),
+        "itinerary_size": len(t.get("itinerary", [])),
+        "mapped_stops_on_map": mapped,
+        "source": "trip record",
+    })
 
 
 @tool
 def set_trip_details(city: str | None = None, start_date: str | None = None, end_date: str | None = None,
                      travelers: int | None = None, budget_usd: float | None = None) -> str:
-    """Save trip basics the traveler stated: city, dates ("YYYY-MM-DD"), number of travelers, total budget in USD."""
+    """Save trip basics the traveler stated: city (any destination worldwide), dates ("YYYY-MM-DD"),
+    number of travelers, and total budget in USD."""
     t = store.set_details(city=city, start_date=start_date, end_date=end_date, travelers=travelers,
                           budget_usd=budget_usd)
     budget, spent, remaining = store.budget_summary(t)
